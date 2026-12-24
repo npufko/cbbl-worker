@@ -23,6 +23,7 @@ async function report(fileId, body) {
     method: 'POST',
     headers: { Authorization: `Bearer ${WORKER_SECRET}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ eventId: EVENT_ID, fileId, ...body }),
+    signal: AbortSignal.timeout(90_000),
   });
   const text = await res.text();
   console.log(`  cbbl ${res.status} ${text.slice(0, 240)}`);

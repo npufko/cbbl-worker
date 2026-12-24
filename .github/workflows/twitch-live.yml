@@ -4,7 +4,7 @@
 name: twitch-live
 on:
   schedule:
-    # Best-effort: GitHub delays or drops scheduled runs under load, so a seal can lag a few minutes.
+    # Best-effort: GitHub really runs this every few hours, so a seal can appear late. It goes on time.
     - cron: '*/5 * * * *'
   workflow_dispatch:
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350 # stays while someone is live (src/twitch-live.mjs), seconds otherwise
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: worker }

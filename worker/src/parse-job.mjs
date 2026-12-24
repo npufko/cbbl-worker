@@ -58,6 +58,7 @@ main(async () => {
     headers: { Authorization: `Bearer ${WORKER_SECRET}`, 'Content-Type': 'application/json' },
     // `demo` names which of the match's demos this was: a Bo3 has one per map.
     body: JSON.stringify({ docId: DOC_ID, maps: [map], demo: DEMO_NAME || new URL(DEMO_URL).pathname.split('/').pop() }),
+    signal: AbortSignal.timeout(60_000),
   });
   console.log(`cbbl responded ${post.status}`);
   if (!post.ok) process.exit(1);
@@ -72,7 +73,7 @@ main(async () => {
       if (pick) {
         await run('./cbbl-highlight', ['--in', 'demo.bin', '--steam', pick.steamId, '--out', 'highlight.mp4']);
         const secs = Math.round((pick.toTick - pick.fromTick) / (map.tickrate || 64));
-        await postClip(DISCORD_MATCHES_WEBHOOK, 'highlight.mp4', `Play of the match: **${pick.name}**, ${pick.label}, round ${pick.round} (${secs}s, 2D replay)`);
+        await postClip(DISCORD_MATCHES_WEBHOOK, 'highlight.mp4', `**${pick.name.replace(/[\\_*~`|>[\]]/g, '\\$&')}** · ${pick.label} · round ${pick.round} · ${secs}s`);
         console.log(`posted highlight: ${pick.label}`); // no player names in the public log
       }
     } catch (e) {

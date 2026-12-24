@@ -1,4 +1,4 @@
-// Runs on GitHub Actions (public worker repo) every few minutes: the LIVE seal on member profiles.
+// Runs on GitHub Actions (public worker repo) on a schedule: the LIVE seal on member profiles.
 // Asks cbbl for the members' Twitch handles, asks Twitch which of them are streaming, and posts the
 // answer back (cbbl/apps/web/app/api/ingest/live). Only the worker talks to Twitch (cbbl rule 1);
 // Vercel Hobby's cron runs once a day, far too slow for this.
@@ -25,10 +25,11 @@ async function twitchToken() {
   return mask((await res.json()).access_token);
 }
 
-main(async () => {
+/** One look: how many are streaming now. */
+async function check() {
   const res = await fetch(`${CBBL_URL}/api/ingest/live`, { headers: cbbl, signal: AbortSignal.timeout(30_000) });
   // 404: the cbbl deploy does not have the route yet (it ships with the profiles release). Not an error.
-  if (res.status === 404) { console.log('cbbl has no live route yet: skipping'); return; }
+  if (res.status === 404) { console.log('cbbl has no live route yet: skipping'); return 0; }
   if (!res.ok) throw new Error(`cbbl ${res.status}`);
   const handles = ((await res.json()).handles ?? []).map((h) => mask(String(h)));
   const live = [];
@@ -48,4 +49,14 @@ main(async () => {
   if (!post.ok) throw new Error(`cbbl report ${post.status}`);
   const { changed } = await post.json();
   console.log(`${handles.length} handles · ${live.length} live · ${changed} changed`);
+  return live.length;
+}
+
+// GitHub really runs this schedule every few hours, so a mark set now could outlive its stream by an
+// evening. While someone is live the job stays and looks again every 5 minutes; with nobody live it
+// ends at once. A newer scheduled run takes over (the workflow's concurrency group).
+const EVERY_MS = 5 * 60_000;
+const until = Date.now() + 5.5 * 3_600_000;
+main(async () => {
+  while ((await check()) > 0 && Date.now() + EVERY_MS < until) await new Promise((r) => setTimeout(r, EVERY_MS));
 });
