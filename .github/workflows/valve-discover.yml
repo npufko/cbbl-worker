@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
       # Most runs find nothing. Asking first takes seconds and needs no build, no install and no Steam login.
       - name: Anything new?
@@ -41,7 +41,7 @@ jobs:
           VALVE_AUTH_PRIVATE_KEY: ${{ secrets.VALVE_AUTH_PRIVATE_KEY }}
           VALVE_SEED_CODE: ${{ secrets.VALVE_SEED_CODE }}
         run: node src/valve-check.mjs
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.check.outputs.new == 'true'
         with: { go-version: '1.24', cache-dependency-path: parser/go.sum }
       - name: Build parser

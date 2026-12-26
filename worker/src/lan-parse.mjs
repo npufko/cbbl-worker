@@ -83,7 +83,8 @@ for (const [gi, g] of groups.entries()) {
       break;
     }
 
-    await run('./cbbl-parse', [...paths.flatMap((x) => ['--in', x]), '--out', 'lan.json'], { maxBuffer: 64 << 20 });
+    const { stderr } = await run('./cbbl-parse', [...paths.flatMap((x) => ['--in', x]), '--out', 'lan.json'], { maxBuffer: 64 << 20 });
+    if (/parse ended early/.test(stderr)) console.error('  the demo ends early: only the rounds before that were read');
     const map = JSON.parse(await readFile('lan.json', 'utf8'));
     const teams = (map.teams ?? []).map((t) => `${t.name || '?'} ${t.score}`).join(' vs ');
     console.log(`  parsed ${map.map}: ${teams}, ${map.rounds?.length} rounds, restarts ${map.restarts}, restores ${map.restores}, log v${map.logVersion}`);

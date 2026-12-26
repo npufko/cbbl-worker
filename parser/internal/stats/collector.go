@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strconv"
 
-	dem "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs"
 	"github.com/golang/geo/r3"
+	dem "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 )
@@ -68,6 +68,8 @@ type Round struct {
 	Blinds    []Blind       `json:"blinds"`
 	Shots     []Shots       `json:"shots"`
 	Sightings []Sighting    `json:"sightings"`
+	Paths     *Paths        `json:"paths,omitempty"` // paths.go
+	Carry     []Carry       `json:"carry,omitempty"`
 }
 
 func newRound(n int, start float64) *Round {
@@ -490,14 +492,6 @@ func (c *Collector) onFreezeEnd(events.RoundFreezetimeEnd) {
 			c.mvps[pl.SteamID64] = pl.MVPs()
 		}
 	}
-	for _, pl := range c.playing() {
-		switch pl.Team {
-		case common.TeamCounterTerrorists:
-			c.cur.Equip[0] += pl.EquipmentValueFreezeTimeEnd()
-		case common.TeamTerrorists:
-			c.cur.Equip[1] += pl.EquipmentValueFreezeTimeEnd()
-		}
-	}
 }
 
 func (c *Collector) onKill(e events.Kill) {
@@ -874,6 +868,9 @@ func (c *Collector) onRoundEnd(e events.RoundEnd) {
 	}
 	if c.segmentStart {
 		c.settleSegment()
+	}
+	if !c.log.equipRead {
+		c.logEquip()
 	}
 	c.cur.Reason = int(e.Reason)
 	c.cur.Winner = map[common.Team]string{common.TeamCounterTerrorists: "CT", common.TeamTerrorists: "T"}[e.Winner]

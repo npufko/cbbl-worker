@@ -28,7 +28,12 @@ import (
 // round 1's MVP counted when the recording starts before the players are in; a missing killing hit
 // inferred from the kill, a missing HE hit from its explosion; an HE's hits on the tick it explodes are
 // never impacts. (FRAG Midwest: 8 of 132 maps failed the self-check on v5; all pass on v6.)
-const LogVersion = 6
+// v7: equipment is read equipWait after the freeze: at the event itself the game still holds the last round's.
+// v8: every player's movement (Round.Paths), who carries the bomb, where it was planted.
+const LogVersion = 8
+
+// equipWait: seconds after freeze time when the round's equipment value is in place.
+const equipWait = 5.0
 
 // v2: kills, damage, blinds and grenades between a round's end and the next round's start count for
 // the round that just ended (v1 dropped them: FACEIT and HLTV count exit frags).
@@ -154,6 +159,7 @@ type Bomb struct {
 	Defuser  string  `json:"defuser,omitempty"`
 	DefuseT  float64 `json:"defuseT,omitempty"`
 	Exploded bool    `json:"exploded,omitempty"`
+	Pos      *[3]int `json:"p,omitempty"` // where it was planted
 }
 
 type sighting struct {
@@ -181,10 +187,14 @@ type logState struct {
 	shotIdx map[string]int
 	seeing  map[uint64]int // enemies in view, per player, as of the last frame
 	boom    map[int]int    // HE grenade entity id -> the tick it exploded (see isImpact)
+	// this round's equipment values are in (logEquip); here so that every new round starts without them
+	equipRead bool
+	paths     map[uint64]*pathState // movement (paths.go)
+	pathNext  int                   // the sample due next
 }
 
 func newLogState() logState {
-	return logState{sight: map[[2]uint64]*sighting{}, bursts: map[uint64]*burst{}, nadeIdx: map[int]int{}, shotIdx: map[string]int{}, seeing: map[uint64]int{}, boom: map[int]int{}}
+	return logState{sight: map[[2]uint64]*sighting{}, bursts: map[uint64]*burst{}, nadeIdx: map[int]int{}, shotIdx: map[string]int{}, seeing: map[uint64]int{}, boom: map[int]int{}, paths: map[uint64]*pathState{}}
 }
 
 func r2(v float64) float64 { return math.Round(v*100) / 100 }
@@ -287,7 +297,6 @@ func (c *Collector) logFreezeEnd() {
 			continue
 		}
 		rp.Side = sideOf(pl.Team)
-		rp.Equip = pl.EquipmentValueFreezeTimeEnd()
 		rp.Money = pl.Money()
 		rp.Spent = pl.MoneySpentThisRound()
 		rp.Armor = pl.Armor()
@@ -302,6 +311,24 @@ func (c *Collector) logFreezeEnd() {
 			if rank > best {
 				best, rp.Primary = rank, w.String()
 			}
+		}
+	}
+}
+
+// logEquip records what each side bought: at round end when the round is over before equipWait.
+func (c *Collector) logEquip() {
+	c.log.equipRead = true
+	c.cur.Equip = [2]int{}
+	for _, pl := range c.playing() {
+		v := pl.EquipmentValueFreezeTimeEnd()
+		if rp := c.roundPlayer(pl); rp != nil {
+			rp.Equip = v
+		}
+		switch pl.Team {
+		case common.TeamCounterTerrorists:
+			c.cur.Equip[0] += v
+		case common.TeamTerrorists:
+			c.cur.Equip[1] += v
 		}
 	}
 }
@@ -325,8 +352,12 @@ func (c *Collector) onFrame(events.FrameDone) {
 	if c.cur == nil {
 		return
 	}
+	if !c.log.equipRead && !c.postRound && c.cur.FreezeEnd > 0 && c.roundT()-c.cur.FreezeEnd >= equipWait {
+		c.logEquip()
+	}
 	now := c.now()
 	playing := c.playing()
+	c.logPaths(playing)
 	for _, pl := range playing {
 		if !pl.IsAlive() {
 			continue
@@ -601,6 +632,10 @@ func (c *Collector) onPlanted(e events.BombPlanted) {
 	c.cur.Bomb = &Bomb{Site: string(rune(e.Site)), Planter: sid(e.Player), PlantT: c.roundT()}
 	if e.Site == 0 {
 		c.cur.Bomb.Site = ""
+	}
+	if e.Player != nil {
+		pos := vec3(e.Player.Position())
+		c.cur.Bomb.Pos = &pos
 	}
 }
 

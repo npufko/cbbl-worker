@@ -71,7 +71,7 @@ const gcReady = new Promise((resolve, reject) => {
 function requestMatch(shareCode) {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => { cs.off('matchList', onList); reject(new Error('GC timed out')); }, 30_000);
-    const onList = (matches) => { clearTimeout(t); cs.off('matchList', onList); resolve(matches?.[0] ?? null); };
+    const onList = (matches) => { clearTimeout(t); cs.off('matchList', onList); const m = matches?.[0] ?? null; console.log(`party ids: ${m?.roundstatsall?.at(-1)?.reservation?.party_ids?.length ?? 0}`); resolve(m); }; // whether Valve says who queued together
     cs.on('matchList', onList);
     cs.requestGame(shareCode);
   });

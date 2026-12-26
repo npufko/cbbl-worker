@@ -2,7 +2,7 @@
 //
 //	cbbl-highlight --in match.dem.zst --list                    # JSON: every player's best round
 //	cbbl-highlight --in match.dem.zst --steam best --out a.mp4  # the match's top play
-//	cbbl-highlight --in match.dem.zst --steam 7656119... --out puf.mp4
+//	cbbl-highlight --in match.dem.zst --steam 7656119... --out clip.mp4
 //
 // Runs on GitHub Actions next to cbbl-parse (ffmpeg is on the runner). Never on end-user PCs.
 package main

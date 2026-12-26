@@ -6,6 +6,8 @@ on:
   schedule:
     # Best-effort: GitHub really runs this every few hours, so a seal can appear late. It goes on time.
     - cron: '*/5 * * * *'
+  repository_dispatch: # cbbl asks on time (lib/ingest/nudge)
+    types: [twitch-live]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,9 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350 # stays while someone is live (src/twitch-live.mjs), seconds otherwise
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { sparse-checkout: worker }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
       - name: Check who is live
         working-directory: worker
