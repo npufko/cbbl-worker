@@ -6,15 +6,13 @@ import { readFile, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
-import { postClip } from './discord-clip.mjs';
 import { eventPayload, main, mask, safeError } from './log-safety.mjs';
 
 const run = promisify(execFile);
-const { CBBL_URL, WORKER_SECRET, ALLOWED_HOSTS, DISCORD_MATCHES_WEBHOOK, TRACKED_STEAM_IDS } = process.env;
+const { CBBL_URL, WORKER_SECRET, ALLOWED_HOSTS } = process.env;
 // From the event file, not env (see log-safety.mjs). The presigned URL is a short-lived bearer link.
 const { docId: DOC_ID, url: DEMO_URL, demo: DEMO_NAME } = eventPayload();
 mask(DEMO_URL);
-const tracked = new Set((TRACKED_STEAM_IDS ?? '').split(',').map((x) => mask(x.trim())).filter(Boolean));
 if (!DOC_ID || !DEMO_URL || !CBBL_URL || !WORKER_SECRET) throw new Error('missing env');
 
 /** Up to three goes, 5 and 15 seconds apart. */
@@ -89,25 +87,4 @@ async function job() {
   });
   console.log(`cbbl responded ${post.status}`);
   if (!post.ok) process.exit(1);
-  const { firstParse } = await post.json().catch(() => ({ firstParse: false }));
-
-  // ---- Play of the match: best highlight among tracked players (falls back to the match's best) ----
-  if (firstParse && DISCORD_MATCHES_WEBHOOK) {
-    try {
-      const { stdout } = await run('./cbbl-highlight', ['--in', 'demo.bin', '--list'], { maxBuffer: 16 << 20 });
-      const all = JSON.parse(stdout);
-      const pick = all.find((h) => tracked.has(h.steamId)) ?? all[0];
-      if (pick) {
-        // Only the clip needs ffmpeg, so it is installed here: the match is already on the site by now.
-        await run('sh', ['-c', 'command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)'], { maxBuffer: 16 << 20 });
-        await run('./cbbl-highlight', ['--in', 'demo.bin', '--steam', pick.steamId, '--out', 'highlight.mp4']);
-        const secs = Math.round((pick.toTick - pick.fromTick) / (map.tickrate || 64));
-        await postClip(DISCORD_MATCHES_WEBHOOK, 'highlight.mp4', `**${pick.name.replace(/[\\_*~`|>[\]]/g, '\\$&')}** · ${pick.label} · round ${pick.round} · ${secs}s`);
-        console.log(`posted highlight: ${pick.label}`); // no player names in the public log
-      }
-    } catch (e) {
-      // A clip is a bonus: never fail the parse job because of it.
-      console.error(`highlight skipped: ${safeError(e)}`);
-    }
-  }
 }

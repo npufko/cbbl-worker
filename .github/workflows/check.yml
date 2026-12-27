@@ -14,6 +14,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
       - name: Parser
-        run: cd parser && go vet ./... && go test ./... && go build -o /dev/null ./cmd/cbbl-parse && go build -o /dev/null ./cmd/cbbl-highlight
+        run: cd parser && go vet ./... && go test ./... && go build -o /dev/null ./cmd/cbbl-parse
       - name: Worker scripts
         run: for f in worker/src/*.mjs; do node --check "$f" || exit 1; done

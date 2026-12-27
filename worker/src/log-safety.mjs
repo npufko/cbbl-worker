@@ -23,7 +23,7 @@ export function eventPayload() {
 
 // Our own binaries prefix their fatal and warning lines; `self-check:` lines name players and
 // SteamIDs, so they (and anything unprefixed) stay out of the log.
-const SAFE_STDERR = /^(cbbl-parse|cbbl-highlight|warning):/;
+const SAFE_STDERR = /^(cbbl-parse|warning):/;
 
 /**
  * One short line that is safe to print for any error. A failed execFile carries the child's whole

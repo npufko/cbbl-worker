@@ -21,17 +21,14 @@ jobs:
         with: { go-version: '1.24', cache-dependency-path: parser/go.sum }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
-      - name: Build parser + highlight renderer
+      - name: Build parser
         run: |
           cd parser
           go build -o ../worker/cbbl-parse ./cmd/cbbl-parse
-          go build -o ../worker/cbbl-highlight ./cmd/cbbl-highlight
       - name: Download, parse, report
         working-directory: worker
         env:
           CBBL_URL: ${{ secrets.CBBL_URL }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
           ALLOWED_HOSTS: ${{ vars.DEMO_URL_HOSTS }}
-          DISCORD_MATCHES_WEBHOOK: ${{ secrets.DISCORD_MATCHES_WEBHOOK }}
-          TRACKED_STEAM_IDS: ${{ secrets.TRACKED_STEAM_IDS }}
         run: node src/parse-job.mjs
