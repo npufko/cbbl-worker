@@ -1,0 +1,25 @@
+# Started by hand after GOOGLE_SERVICE_ACCOUNT is set or changed: does the sign-in work? Reads 64 KB of one file at most,
+# which Google allows even while downloads are locked: only a whole demo shows whether a lockout can be passed.
+name: google-check
+on:
+  workflow_dispatch:
+    inputs:
+      file_id:
+        description: Id of a small public Drive file (optional)
+        required: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { sparse-checkout: worker/src }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '22' }
+      - name: Sign in and read
+        working-directory: worker
+        env:
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+        run: node src/google-check.mjs

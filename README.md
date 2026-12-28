@@ -35,6 +35,7 @@ Settings → Secrets and variables → Actions.
 |---|---|
 | `CBBL_URL` | `https://v2.cbbl.net` |
 | `WORKER_SECRET` | shared with cbbl's `WORKER_SECRET`; authenticates `POST /api/ingest/parsed` |
+| `GOOGLE_SERVICE_ACCOUNT` | optional: the JSON key of a read-only Google service account, for lan-parse while public downloads are locked |
 
 **Variables**
 

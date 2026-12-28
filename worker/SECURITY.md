@@ -36,7 +36,7 @@ reformatted is **not** redacted. Mask the form you print, or don't print it.
 
 **Never log:**
 - Secrets or anything built from them: `WORKER_SECRET`, `STEAM_REFRESH_TOKEN`, `STEAM_API_KEY`, `TWITCH_CLIENT_SECRET` (and its access token),
-  `MATCH_AUTH_CODE`, `GOOGLE_DRIVE_API_KEY`, `CBBL_URL`, and any URL or
+  `MATCH_AUTH_CODE`, `GOOGLE_DRIVE_API_KEY`, `GOOGLE_SERVICE_ACCOUNT` (any part of it, and its access token), `CBBL_URL`, and any URL or
   header that contains one of them.
 - Bearer URLs: FACEIT presigned demo links (`X-Amz-Signature`), Valve replay URLs, Drive URLs with `key=`.
 - Share codes in full (`short()` gives a `CSGO-xxxxx…xxxxx` preview), match reservation data, and the

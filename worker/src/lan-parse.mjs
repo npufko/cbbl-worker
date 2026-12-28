@@ -1,32 +1,45 @@
-// Runs on GitHub Actions (public worker repo), dispatched by cbbl's LAN sync with a batch of Drive
-// files grouped by map: download a map's public demo files from Drive, parse them together, POST the
-// result to /api/ingest/lan. One map's files on disk at a time, deleted before the next. Demos are never stored.
+// Runs on GitHub Actions (public worker repo), dispatched by cbbl's LAN sync with the Drive files of one map: download
+// them, parse them together, POST the result to /api/ingest/lan. A download costs the organiser's quota, so a demo that
+// was not read well is kept in this repo's Actions cache (a week at most, see lan-parse.yml) and the next try starts from it.
 import { execFile } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
-import { readFile, rm, stat } from 'node:fs/promises';
+import { appendFileSync, createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
+import { googleToken } from './google-sign-in.mjs';
 import { eventPayload, safeError } from './log-safety.mjs';
 
 const run = promisify(execFile);
 const { CBBL_URL, WORKER_SECRET, GOOGLE_DRIVE_API_KEY } = process.env;
-const { eventId: EVENT_ID, files: FILES } = eventPayload(); // event file, not env: see log-safety.mjs
+const { eventId: EVENT_ID, files: FILES, signedIn = false } = eventPayload(); // event file, not env: see log-safety.mjs
 if (!EVENT_ID || !Array.isArray(FILES) || !CBBL_URL || !WORKER_SECRET || !GOOGLE_DRIVE_API_KEY) throw new Error('missing env');
 
 // The dispatch payload only ever names Drive file ids; the URL is built here, so this job can never
 // be pointed at another host.
 const files = FILES.filter((f) => /^[A-Za-z0-9_-]{10,100}$/.test(f?.fileId ?? ''));
 
+/** Up to three goes: a result lost here means the same demo again, 45 minutes later. */
 async function report(fileId, body) {
+  for (const wait of [5, 20, 0]) {
+    try { return await send(fileId, body); } catch (e) {
+      if (!wait) throw e;
+      console.error(`  ${safeError(e)}; again in ${wait}s`);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
+}
+
+async function send(fileId, body) {
   const res = await fetch(`${CBBL_URL}/api/ingest/lan`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${WORKER_SECRET}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ eventId: EVENT_ID, fileId, ...body }),
+    body: JSON.stringify({ eventId: EVENT_ID, fileId, ...(signedIn === true ? { signedIn: true } : {}), ...body }),
     signal: AbortSignal.timeout(90_000),
   });
   const text = await res.text();
   console.log(`  cbbl ${res.status} ${text.slice(0, 240)}`);
+  if (res.status >= 500) throw new Error(`cbbl ${res.status}`);
   return res.ok;
 }
 
@@ -55,21 +68,33 @@ for (const f of files) {
   else groups.push({ key, files: [f] });
 }
 
+/** Whole files only, so a download cut short never passes for a demo. */
+const have = async (path, size) => { const s = await stat(path).catch(() => null); return !!s && s.size > 0 && (!size || s.size === size); };
+const keep = () => { if (process.env.GITHUB_OUTPUT && groups.length === 1) appendFileSync(process.env.GITHUB_OUTPUT, 'keep=true\n'); };
+
+await mkdir('demos', { recursive: true });
+let token = null;
 let failures = 0;
 let reported = 0;
 for (const [gi, g] of groups.entries()) {
   const target = g.files.at(-1);
   const merged = g.files.slice(0, -1).map((f) => f.fileId);
-  const paths = g.files.map((_, i) => `lan-${i}.dem`);
+  const paths = g.files.map((f) => `demos/${f.fileId}.dem`);
   console.log(g.files.map((f) => f.name ?? f.fileId).join(' + '));
+  let kept = false, downloaded = 0;
   try {
     let refused = null, kind = null;
-    for (const [i, { fileId }] of g.files.entries()) {
-      const url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${encodeURIComponent(GOOGLE_DRIVE_API_KEY)}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15 * 60_000) });
+    for (const [i, { fileId, size }] of g.files.entries()) {
+      if (await have(paths[i], size)) { console.log('  kept from an earlier run: not downloaded'); continue; }
+      if (signedIn === true) token ??= await googleToken().catch((e) => { console.error(`  ${safeError(e)}`); return null; });
+      if (signedIn === true && !token) { refused = 'could not sign in to Google'; kind = 'quota'; break; } // cbbl waits the lockout out
+      const url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media${token ? '' : `&key=${encodeURIComponent(GOOGLE_DRIVE_API_KEY)}`}`;
+      const res = await fetch(url, { ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}), signal: AbortSignal.timeout(15 * 60_000) });
       if (!res.ok && (kind = await driveRefusal(res))) { refused = res.status; break; }
       if (!res.ok || !res.body) throw new Error(`Drive download ${res.status}`);
-      await pipeline(Readable.fromWeb(res.body), createWriteStream(paths[i]));
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(`${paths[i]}.part`));
+      await rename(`${paths[i]}.part`, paths[i]);
+      downloaded++;
       console.log(`  downloaded ${(await stat(paths[i])).size} bytes`);
     }
     if (refused !== null) {
@@ -83,21 +108,25 @@ for (const [gi, g] of groups.entries()) {
       break;
     }
 
+    kept = true; // until it has been read well and cbbl has the result
+    const cached = downloaded ? {} : { cached: true };
     const { stderr } = await run('./cbbl-parse', [...paths.flatMap((x) => ['--in', x]), '--out', 'lan.json'], { maxBuffer: 64 << 20 });
     if (/parse ended early/.test(stderr)) console.error('  the demo ends early: only the rounds before that were read');
     const map = JSON.parse(await readFile('lan.json', 'utf8'));
     const teams = (map.teams ?? []).map((t) => `${t.name || '?'} ${t.score}`).join(' vs ');
     console.log(`  parsed ${map.map}: ${teams}, ${map.rounds?.length} rounds, restarts ${map.restarts}, restores ${map.restores}, log v${map.logVersion}`);
-    if (await report(target.fileId, { map, merged })) reported++;
+    if (await report(target.fileId, { map, merged, ...cached })) { reported++; kept = map.selfCheck?.ok === false; }
     else failures++;
   } catch (e) {
     failures++;
     // Never echo the URL (it carries the API key) or the parser's self-check lines.
     const why = safeError(e);
     console.error(`  failed: ${why}`);
-    await report(target.fileId, { error: why, merged }).catch(() => {});
+    await report(target.fileId, { error: why, merged, ...(kept && !downloaded ? { cached: true } : {}) }).catch(() => {});
   } finally {
-    for (const x of paths) await rm(x, { force: true });
+    if (kept) keep();
+    if (!kept || groups.length > 1) for (const x of paths) await rm(x, { force: true });
+    for (const x of paths) await rm(`${x}.part`, { force: true });
     await rm('lan.json', { force: true });
   }
 }

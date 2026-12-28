@@ -40,7 +40,7 @@ func main() {
 	cfg.IgnoreErrBombsiteIndexNotFound = true
 
 	var c *stats.Collector
-	mapName := ""
+	mapName, patch := "", 0
 	for i, in := range ins {
 		r, closeFn, err := demofile.Open(in)
 		if err != nil {
@@ -56,6 +56,7 @@ func main() {
 				mapName = n
 			}
 		})
+		p.RegisterNetMessageHandler(func(m *msg.CDemoFileHeader) { patch = int(m.GetPatchVersion()) })
 		if i == 0 {
 			c = stats.NewCollector(p)
 		} else {
@@ -71,6 +72,7 @@ func main() {
 	}
 
 	result := c.Result(mapName)
+	result.Patch = patch
 	// The self-check travels in the JSON; a failure is also said here, for the Actions log.
 	if sc := result.SelfCheck; sc != nil && !sc.OK {
 		for _, b := range sc.Broken {

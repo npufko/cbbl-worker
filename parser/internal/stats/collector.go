@@ -113,12 +113,14 @@ const (
 )
 
 type Result struct {
-	LogVersion int       `json:"logVersion"` // event log version (log.go); 0 = before the log existed
-	Mode       string    `json:"mode"`       // premier | competitive | wingman | "" when not a Valve server
-	Map        string    `json:"map"`
-	TickRate   float64   `json:"tickrate"`
-	Rounds     []Round   `json:"rounds"`
-	Players    []*Player `json:"players"`
+	LogVersion int     `json:"logVersion"` // event log version (log.go); 0 = before the log existed
+	Mode       string  `json:"mode"`       // premier | competitive | wingman | "" when not a Valve server
+	Map        string  `json:"map"`
+	TickRate   float64 `json:"tickrate"`
+	// The CS2 version it was recorded on (14202 is 1.42.0.2), so the site knows which versions the parser has read well.
+	Patch   int       `json:"patch,omitempty"`
+	Rounds  []Round   `json:"rounds"`
+	Players []*Player `json:"players"`
 	// How many times the game restarted (knife round, LO3). Everything before the last one is
 	// discarded; reported so a round-count dispute can be diagnosed from the worker log alone.
 	Restarts int `json:"restarts"`

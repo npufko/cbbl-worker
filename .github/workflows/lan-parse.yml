@@ -1,6 +1,8 @@
-# LAN flow: parse a batch of an event's demos from its public Drive folder. Dispatched only by cbbl's
+# LAN flow: parse one map of an event from its public Drive folder; maps run side by side. Dispatched only by cbbl's
 # LAN sync (repository_dispatch); no pull_request triggers, so forks can never run with these secrets.
-# Public repo → unlimited standard-runner minutes; batches of 10 demos keep a run under ~40 min.
+# Public repo → unlimited standard-runner minutes.
+# A demo that could not be read well stays in the Actions cache, so the next try does not download it again. GitHub drops
+# it after 7 days unused, or sooner once the cache passes 10 GB. The key holds a public Drive file id, nothing else.
 # Logs are public: the payload is read from the event file, never passed through env. See SECURITY.md.
 name: lan-parse
 on:
@@ -11,7 +13,7 @@ permissions:
 jobs:
   parse:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -20,10 +22,26 @@ jobs:
         with: { node-version: '22' }
       - name: Build parser
         run: cd parser && go build -o ../worker/cbbl-parse ./cmd/cbbl-parse
+      - name: Demo kept from an earlier try
+        id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: worker/demos
+          key: lan-demo-${{ github.event.client_payload.files[0].group }}
       - name: Download, parse, report
+        id: parse
         working-directory: worker
         env:
           CBBL_URL: ${{ secrets.CBBL_URL }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
           GOOGLE_DRIVE_API_KEY: ${{ secrets.GOOGLE_DRIVE_API_KEY }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
         run: node src/lan-parse.mjs
+      - name: Keep the demo for the next try
+        if: always() && steps.parse.outputs.keep == 'true' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: worker/demos
+          key: lan-demo-${{ github.event.client_payload.files[0].group }}
